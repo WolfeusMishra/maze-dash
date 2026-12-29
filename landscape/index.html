@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101124">
+<meta name="author" content="Wolfeus LakeHouse">
+<title>Maze Dash | Wolfeus LakeHouse</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #25234e, #080a1b 78%);
+  color: #f1edff;
+  font: bold 14px monospace;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+main {
+  position: relative;
+  width: min(100vw, 66.666vh, 640px);
+  width: min(100vw, 66.666dvh, 640px);
+  aspect-ratio: 16/9;
+  container-type: inline-size;
+  touch-action: none;
+  box-shadow: 0 0 0 1px #464778, 0 10px 70px #0009;
+}
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated }
+button {
+  font: inherit;
+  font-size: 4.6cqw;
+  border: 1px solid #595788;
+  border-radius: 4px;
+  background: #222345;
+  color: #eeeaff;
+  cursor: pointer;
+  touch-action: none;
+}
+button:hover, button:focus-visible { outline: 2px solid white; outline-offset: 2px }
+#pause { position: absolute; right: 5%; top: 3%; width: 12%; height: 7% }
+
+
+
+
+#menu { position: absolute; top: 64%; width: 100%; text-align: center; font-size: 3.5cqw }
+#play {
+  display: block;
+  width: 58%;
+  padding: 3.4% 0;
+  margin: 0 auto 6%;
+  border: 0;
+  font-size: 5.4cqw;
+  color: #101225;
+  background: #62f6dc;
+  box-shadow: 0 1.2cqw #287994, 0 2cqw #090a1b;
+}
+#hint { font-size: 3.1cqw; color: #b9b2df; margin-top: 2% }
+footer { position: absolute; bottom: 4%; width: 100%; text-align: center; font-size: 3cqw; letter-spacing: .1em; color: #aba6d2 }
+footer a { color: #edf3ff; display: inline-block; padding: .65em .35em; margin: -.65em -.35em; text-underline-offset: .22em; touch-action: manipulation }
+footer a:hover, footer a:focus-visible { color: #ffda61 }
+</style>
+</head>
+<body>
+<main>
+  <canvas width="960" height="540" aria-label="Maze Dash. Collect crystals in shifting mazes while robots chase you."></canvas>
+  <button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+  <section id="menu">
+    <button id="play">▶ PLAY</button>
+    <div>ARROWS / WASD OR SWIPE</div>
+    <div id="hint">COLLECT ALL CRYSTALS · P TO PAUSE</div>
+  </section>
+  <footer><a href="https://wolfeusmishra.github.io/apps/#games">← ALL GAMES</a> · WOLFEUS LAKEHOUSE</footer>
+</main>
+<script type="module">
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const menu = document.querySelector('#menu')
+const pauseButton = document.querySelector('#pause')
+const playButton = document.querySelector('#play')
+const footer = document.querySelector('footer')
+const white = '#fff7df', gold = '#ffcf62', mint = '#63ffcc', blue = '#69dfff', pink = '#ff5489'
+const clamp = (x,min,max)=>Math.max(min,Math.min(max,x))
+const keys = new Set(), touches = new Map()
+const recordKey = 'maze-dash.best'
+let best = 0
+try { best = Number(localStorage.getItem(recordKey)) || 0 } catch {}
+let mode = 'title', score = 0, clock = 0
+function setMode(next) {
+  mode = next
+  keys.clear()
+  touches.clear()
+  menu.hidden = footer.hidden = mode==='play'
+  pauseButton.hidden = mode!=='play'
+  playButton.textContent = mode==='paused' ? '▶ RESUME' : mode==='over' ? '▶ RETRY' : '▶ PLAY'
+}
+function start() {
+  if (mode==='play') return
+  if (mode!=='paused') {
+    score = clock = 0
+    reset()
+  }
+  setMode('play')
+}
+function pause() {
+  if (mode==='play') setMode('paused')
+}
+playButton.onclick = start
+pauseButton.onclick = pause
+window.addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause() })
+window.addEventListener('keydown',event=>{
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (!['arrowleft','arrowright','arrowdown','arrowup','a','d','s','w','enter',' ','p','escape'].includes(key)) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (key==='p' || key==='escape') {
+    if (mode==='paused') start()
+    else pause()
+  } else if (mode!=='play' && (key==='enter' || key===' ')) start()
+  else if (mode==='play') {
+    keys.add(key)
+    command(key)
+  }
+})
+window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()))
+function position(event) {
+  const box = canvas.getBoundingClientRect()
+  return {x:(event.clientX-box.left)*960/box.width,y:(event.clientY-box.top)*540/box.height}
+}
+canvas.onpointerdown = event=>{
+  if (mode!=='play' || touches.size) return
+  canvas.setPointerCapture(event.pointerId)
+  const pos = position(event)
+  touches.set(event.pointerId,pos)
+  pointer('down',pos,pos)
+}
+canvas.onpointermove = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('move',position(event),origin)
+}
+canvas.onpointerup = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('up',position(event),origin)
+  touches.delete(event.pointerId)
+}
+canvas.onlostpointercapture = event=>touches.delete(event.pointerId)
+function award(points) {
+  score += points
+  if (score>best) {
+    best = score
+    try { localStorage.setItem(recordKey,String(best)) } catch {}
+  }
+}
+function rect(x,y,w,h,color) {
+  ctx.fillStyle = color
+  ctx.fillRect(Math.round(x),Math.round(y),w,h)
+}
+function label(value,x,y,size,color=white) {
+  ctx.fillStyle = color
+  ctx.textAlign = 'center'
+  ctx.font = 'bold '+size+'px monospace'
+  ctx.fillText(value,x,y)
+}
+const letters = {
+  A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],D:[30,17,17,17,17,17,30],
+  E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],H:[17,17,17,31,17,17,17],
+  L:[16,16,16,16,16,16,31],M:[17,27,21,21,17,17,17],N:[17,25,25,21,19,19,17],
+  O:[14,17,17,17,17,17,14],P:[30,17,17,30,16,16,16],R:[30,17,17,30,20,18,17],
+  S:[31,16,16,31,1,1,31],T:[31,4,4,4,4,4,4],U:[17,17,17,17,17,17,14],
+  Z:[31,1,2,4,8,16,31]
+}
+function logo() {
+  document.title.split(' | ')[0].toUpperCase().split(' ').forEach((word,index)=>{
+    const scale = Math.min(12,Math.floor(620/(word.length*6-1)))
+    const left = (960-(word.length*6-1)*scale)/2
+    const y = index ? 131 : 55
+    for (const depth of [6,3,0]) {
+      for (let i=0;i<word.length;i++) {
+        letters[word[i]].forEach((bits,row)=>{
+          const color = depth===6 ? '#39235c' : depth===3 ? '#7750a0' : row<2 ? white : index ? gold : mint
+          for (let col=0;col<5;col++) {
+            if (bits & (16>>col)) rect(left+(i*6+col)*scale+6-row,y+row*scale+depth,scale,scale,color)
+          }
+        })
+      }
+    }
+  })
+}
+const cols = 43, rows = 19, size = 22
+const directions = {arrowup:-cols,arrowdown:cols,arrowleft:-1,arrowright:1}
+Object.assign(directions,{w:-cols,s:cols,a:-1,d:1})
+const steps = [-cols,cols,-1,1]
+const first = cols+1, lastCell = cols*(rows-1)-2
+let floor,crystals,boosts,player,bots,level,lives,shield,moveTime,botTime,heading,pending
+function neighbors(cell) {
+  return steps.map(d=>cell+d).filter(n=>floor.has(n))
+}
+function makeMaze() {
+  floor = new Set([first])
+  const stack = [first]
+  while (stack.length) {
+    const pos = stack.at(-1)
+    const options = steps.filter(d=>{
+      const to = pos+2*d
+      const x = to%cols, y = Math.floor(to/cols)
+      return x>0 && x<cols-1 && y>0 && y<rows-1 && !floor.has(to)
+    })
+    if (!options.length) stack.pop()
+    else {
+      const d = options[Math.floor(Math.random()*options.length)]
+      floor.add(pos+d)
+      floor.add(pos+2*d)
+      stack.push(pos+2*d)
+    }
+  }
+  for (let y=1;y<rows-1;y++) {
+    for (let x=1;x<cols-1;x++) {
+      const pos = y*cols+x
+      if (neighbors(pos).length>=2 && Math.random()<.24) floor.add(pos)
+    }
+  }
+  crystals = new Set(floor)
+  boosts = new Set([2*cols-2,lastCell-cols+3])
+  for (const pos of boosts) crystals.delete(pos)
+  crystals.delete(first)
+  respawn()
+}
+function respawn() {
+  player = first
+  bots = [lastCell, lastCell-cols+3].slice(0,level===1 ? 1 : 2)
+  if (level>=4) bots.push(2*cols-2)
+  heading = pending = 0
+  moveTime = 0
+  botTime = .6
+  shield = 2.5
+}
+function reset() {
+  level = 1
+  lives = 5
+  makeMaze()
+}
+function command(key) {
+  if (directions[key]) pending = directions[key]
+}
+function pointer(type,pos,origin) {
+  if (type==='down') return
+  const dx = pos.x-origin.x,dy = pos.y-origin.y
+  if (Math.max(Math.abs(dx),Math.abs(dy))<14) return
+  pending = Math.abs(dx)>Math.abs(dy) ? Math.sign(dx) : Math.sign(dy)*cols
+  origin.x = pos.x
+  origin.y = pos.y
+}
+function routes() {
+  const distance = new Map([[player,0]])
+  const queue = [player]
+  for (let i=0;i<queue.length;i++) {
+    const pos = queue[i]
+    for (const n of neighbors(pos)) {
+      if (distance.has(n)) continue
+      distance.set(n,distance.get(pos)+1)
+      queue.push(n)
+    }
+  }
+  return distance
+}
+function collide() {
+  if (shield>0 || !bots.includes(player)) return false
+  lives--
+  if (!lives) setMode('over')
+  else respawn()
+  return true
+}
+function update(dt) {
+  shield = Math.max(0,shield-dt)
+  moveTime -= dt
+  botTime -= dt
+  if (moveTime<=0) {
+    if (pending && floor.has(player+pending)) {
+      heading = pending
+      pending = 0
+    }
+    if (floor.has(player+heading)) player += heading
+    if (crystals.delete(player)) award(10)
+    if (boosts.delete(player)) {
+      shield = 5
+      award(50)
+    }
+    if (!crystals.size) {
+      award(200)
+      level++
+      makeMaze()
+      return
+    }
+    moveTime = .135
+  }
+  if (collide()) return
+  if (botTime<=0) {
+    const distance = routes()
+    bots = bots.map((pos,i)=>{
+      const options = neighbors(pos).filter(n=>!bots.includes(n))
+      if (!options.length) return pos
+      options.sort((a,b)=>distance.get(a)-distance.get(b))
+      if (shield>0) return options.at(-1)
+      return i>0 && Math.random()<.3 ? options.at(-1) : options[0]
+    })
+    botTime = Math.max(.17,.33-level*.018)
+    collide()
+  }
+}
+function background() {
+  rect(0,0,960,540,'#0b0e25')
+}
+function diamond(x,y,s,color) {
+  rect(x-s,y-s/2,2*s,s,color)
+  rect(x-s/2,y-s,s,2*s,color)
+  rect(x-s/2,y-s/2,s/2,s/2,white)
+}
+function robot(x,y,s) {
+  rect(x-4*s,y-4*s,8*s,7*s,pink)
+  rect(x-3*s,y-2*s,6*s,2*s,'#251b47')
+  rect(x-2*s,y-2*s,s,s,white)
+  rect(x+s,y-2*s,s,s,white)
+  rect(x-3*s,y+3*s,2*s,s,pink)
+  rect(x+s,y+3*s,2*s,s,pink)
+}
+function hero(x,y,s) {
+  rect(x-4*s,y-4*s,8*s,8*s,mint)
+  rect(x-3*s,y-2*s,6*s,3*s,'#131631')
+  rect(x-s,y-2*s,3*s,s,white)
+}
+function cover() {
+  for (let i=0;i<14;i++) {
+    rect(30+i*65,221,43,5,'#5558be')
+    rect(30+i*55,304,43,5,'#5558be')
+  }
+  hero(365,265,5)
+  robot(595,265,5)
+  for (let i=0;i<3;i++) diamond(435+i*42,265,10,gold)
+}
+function game() {
+  for (let i=0;i<cols*rows;i++) {
+    const x = 7+i%cols*size,y = 67+Math.floor(i/cols)*size
+    if (!floor.has(i)) {
+      rect(x,y,size,size,'#222855')
+      rect(x+1,y+1,size-2,size-2,'#3a4385')
+      rect(x+1,y+1,size-2,2,'#6069ba')
+    } else if (crystals.has(i)) diamond(x+11,y+11,4,blue)
+    else if (boosts.has(i)) diamond(x+11,y+11,8,gold)
+  }
+  const cx = n=>18+n%cols*size, cy = n=>78+Math.floor(n/cols)*size
+  for (const bot of bots) robot(cx(bot),cy(bot),2)
+  if (shield>0) rect(cx(player)-10,cy(player)-10,20,20,gold)
+  hero(cx(player),cy(player),2)
+  hud('MAZE '+level+'  ♥ '+lives)
+  label(shield>0 ? 'SHIELD '+shield.toFixed(1)+' S' : 'CRYSTALS  '+crystals.size,480,517,14,shield>0 ? gold : mint)
+}
+function hud(detail) {
+  rect(0,0,960,54,'#0b1028')
+  label(String(score).padStart(6,'0'),64,35,20)
+  label(detail,480,33,14,blue)
+}
+function render() {
+  background()
+  if (mode==='title') {
+    label('BEST   '+best,480,34,14,blue)
+    logo()
+    cover()
+  } else if (mode==='play') game()
+  else {
+    rect(0,0,960,540,'#0d1028cc')
+    label(mode==='paused' ? 'PAUSED' : 'GAME OVER',480,147,32,mode==='paused' ? mint : pink)
+    label('SCORE    '+score,480,214,19)
+    label('BEST     '+best,480,252,19,gold)
+  }
+}
+let last = performance.now()
+function frame(now) {
+  let dt = clamp((now-last)/1000,0,.1)
+  last = now
+  if (mode==='title') clock += dt
+  while (mode==='play' && dt>0) {
+    const step = Math.min(dt,1/120)
+    clock += step
+    update(step)
+    dt -= step
+  }
+  render()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>
